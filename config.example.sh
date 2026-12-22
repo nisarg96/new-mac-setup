@@ -21,8 +21,12 @@ MACOS_DEFAULTS=(
 
 MARKETPLACE_SOURCES=(anthropics/claude-plugins-official)
 CLAUDE_PLUGINS=()
-# Merged into ~/.claude/settings.json. Must be valid JSON.
-CLAUDE_SETTINGS='{"theme": "auto"}'
+# Merged into ~/.claude/settings.json on every run. Must be valid JSON. An export already
+# brings your own settings.json, so this is only for values you want to change.
+CLAUDE_SETTINGS='{}'
+# Extra profile folders used with CLAUDE_CONFIG_DIR, such as .claude-second. They get links
+# to the settings, skills and history in ~/.claude.
+CLAUDE_PROFILES=()
 
 # More files or folders to export, relative to the home folder. Never list login files.
 EXTRA_PATHS=()

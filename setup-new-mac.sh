@@ -313,19 +313,56 @@ setup_macos_defaults() {
   run killall Finder
 }
 
-# Merge our keys into ~/.claude/settings.json; keep everything else as is.
+# Merge CLAUDE_SETTINGS and the plugin list into ~/.claude/settings.json and keep the rest.
+# Settings from another Mac can name scripts that are not here yet. Those hooks would show an
+# error on every event, so they are left out, and the reminder is printed for the summary.
 merge_claude_settings() {
-  python3 - "$HOME" "$BREW_PREFIX" "$CLAUDE_SETTINGS" "$@" <<'PY'
-import json, os, shutil, sys, time
+  python3 - "$HOME" "$BREW_PREFIX" "$BACKUP_SUFFIX" "$CLAUDE_SETTINGS" "$@" <<'PY'
+import json, os, re, shlex, shutil, sys
 
-home, brew_prefix, settings, *plugins = sys.argv[1:]
+home, brew_prefix, backup_suffix, settings, *plugins = sys.argv[1:]
 preferences = json.loads(settings or "{}")
-path = os.path.join(home, ".claude", "settings.json")
-cfg = {}
+path = os.path.realpath(os.path.join(home, ".claude", "settings.json"))
+saved = {}
 if os.path.exists(path):
     with open(path) as f:
-        cfg = json.load(f)
-    shutil.copy(path, f"{path}.bak.{time.strftime('%Y%m%d%H%M%S')}")
+        saved = json.load(f)
+
+# Homebrew's Cellar paths contain a version number, so they break on the next Mac or upgrade.
+cellar = re.escape(brew_prefix) + r"/Cellar/[^/\"]+/[^/\"]+/bin/"
+cfg = json.loads(re.sub(cellar, brew_prefix + "/bin/", json.dumps(saved)))
+
+RUNNERS = {"bash", "sh", "zsh", "node", "bun", "python3", "ruby"}
+missing = []
+
+
+def runs_here(entry):
+    """False when the program or script that a hook or status line starts is not on this Mac."""
+    lexer = shlex.shlex(entry.get("command", ""), posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    try:
+        words = list(lexer)
+    except ValueError:  # an unfinished quote: leave the command alone
+        return True
+    for before, word in zip([""] + words, words):
+        started = before in ("", "&&", "||", "|", ";") or os.path.basename(before) in RUNNERS
+        if started and word.startswith(("/", "~/")) and not os.path.exists(os.path.expanduser(word)):
+            missing.append(word)
+            return False
+    return True
+
+
+hooks = {}
+for event, groups in cfg.pop("hooks", {}).items():
+    kept = [{**group, "hooks": [h for h in group["hooks"] if runs_here(h)]} for group in groups]
+    kept = [group for group in kept if group["hooks"]]
+    if kept:
+        hooks[event] = kept
+if hooks:
+    cfg["hooks"] = hooks
+if not runs_here(cfg.get("statusLine", {})):
+    del cfg["statusLine"]
 
 # Combine permission rules from both files so neither side's rules are dropped.
 saved_perms = cfg.get("permissions", {})
@@ -334,7 +371,8 @@ rules = {k: sorted({*saved_perms.get(k, []), *new_perms.get(k, [])})
          for k in ("allow", "ask", "deny") if k in saved_perms or k in new_perms}
 perms = {**saved_perms, **new_perms, **rules}
 new_plugins = preferences.pop("enabledPlugins", {})
-deny =set(perms.get("deny", [])) | {
+# String rules cannot cover every git form. Server-side branch protection is the real control.
+deny = set(perms.get("deny", [])) | {
     "Bash(git push --force:*)",
     "Bash(git push -f:*)",
     "Bash(git push * --force*)",
@@ -344,40 +382,58 @@ deny =set(perms.get("deny", [])) | {
     "Bash(git push *+*)",
     "Bash(git push *--force*)",
 }
-# String rules cannot cover every git form. Server-side branch protection is the real control.
 cfg.update({
     **preferences,
     "permissions": {**perms, "deny": sorted(deny)},
     "enabledPlugins": {**cfg.get("enabledPlugins", {}), **{p: True for p in plugins}, **new_plugins},
 })
 
-hud = os.path.join(home, ".claude", "plugins", "claude-hud", "statusline.mjs")
-node = os.path.join(brew_prefix, "bin", "node")
-if os.path.exists(hud):
-    cfg["statusLine"] = {"type": "command", "command": f"'{node}' '{hud}'"}
-else:
-    print("    statusLine skipped: claude-hud statusline.mjs not found")
-
-tmp = path + ".tmp"
-with open(tmp, "w") as f:
-    json.dump(cfg, f, indent=2)
-os.replace(tmp, path)
-print("    merged " + path)
+if cfg != saved:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(cfg, f, indent=2)
+    if saved:
+        # Restoring the export may already have backed up the original under this name.
+        if not os.path.exists(path + backup_suffix):
+            shutil.copy2(path, path + backup_suffix)
+        shutil.copymode(path, tmp)
+    os.replace(tmp, path)
+if missing:
+    print("Claude Code: left out hooks or a status line whose script is not on this Mac ("
+          + ", ".join(missing) + "). Set up the tool they belong to again.")
 PY
+}
+
+# Extra profiles are folders used with CLAUDE_CONFIG_DIR. Links give them the settings, skills
+# and history of the main profile; each one keeps its own login and plugins.
+link_claude_profiles() {
+  local profile item
+  for profile in "${CLAUDE_PROFILES[@]}"; do
+    run mkdir -p "$HOME/$profile" "$HOME/.claude/projects"
+    for item in settings.json CLAUDE.md agents commands hooks skills projects history.jsonl; do
+      if [[ -e "$HOME/$profile/$item" || -L "$HOME/$profile/$item" ]]; then continue; fi
+      run ln -s "$HOME/.claude/$item" "$HOME/$profile/$item"
+    done
+  done
 }
 
 setup_claude() {
   step "Claude marketplaces"
-  local src plugin
+  local src plugin reminder
   for src in "${MARKETPLACE_SOURCES[@]}"; do run claude plugin marketplace add "$src"; done
   step "Claude plugins"
   for plugin in "${CLAUDE_PLUGINS[@]}"; do run claude plugin install -y "$plugin"; done
   step "Claude settings"
   if (( DRY_RUN )); then
     log "[dry-run] merge ~/.claude/settings.json"
+  elif reminder="$(merge_claude_settings "${CLAUDE_PLUGINS[@]}" 2>>"$LOG_FILE")"; then
+    log "    merged ~/.claude/settings.json"
+    if [[ -n "$reminder" ]]; then MANUAL+=("$reminder"); fi
   else
-    merge_claude_settings "${CLAUDE_PLUGINS[@]}" >>"$LOG_FILE" 2>&1 || FAILED+=("merge ~/.claude/settings.json")
+    fail "merge ~/.claude/settings.json"
   fi
+  link_claude_profiles
 }
 
 # Per-tool config that depends on a tool being present (run after installs).
