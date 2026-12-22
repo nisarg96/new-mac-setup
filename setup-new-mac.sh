@@ -8,8 +8,6 @@
 set -o pipefail
 
 DRY_RUN=0
-[[ "${1:-}" == "--dry-run" ]] && DRY_RUN=1
-
 LOG_FILE="$HOME/setup-new-mac.log"
 BREW_PREFIX="/opt/homebrew"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -18,15 +16,18 @@ FAILED=()
 MANUAL=()
 
 # Private choices (apps, plugins, preferences) live in config.sh, which git ignores.
-CONFIG_FILE="$SCRIPT_DIR/config.sh"
-if [[ ! -f "$CONFIG_FILE" ]]; then
-  echo "Missing $CONFIG_FILE. Copy config.example.sh to config.sh and edit it." >&2
-  exit 1
-fi
-if ! source "$CONFIG_FILE"; then
-  echo "Could not load $CONFIG_FILE. Fix the error above and re-run." >&2
-  exit 1
-fi
+load_config() {
+  local file="$SCRIPT_DIR/config.sh"
+  if [[ ! -f "$file" ]]; then
+    echo "Missing $file. Copy config.example.sh to config.sh and edit it." >&2
+    exit 1
+  fi
+  # shellcheck source=config.example.sh
+  if ! source "$file"; then
+    echo "Could not load $file. Fix the error above and re-run." >&2
+    exit 1
+  fi
+}
 
 log() { printf '%s\n' "$*" | tee -a "$LOG_FILE"; }
 step() { log ""; log "==> $*"; }
@@ -47,7 +48,7 @@ run() {
 # Ask a question on the terminal; uses the default when empty or in dry-run.
 ask() {
   local answer=""
-  if (( DRY_RUN )) || [[ ! -r /dev/tty ]]; then
+  if (( DRY_RUN )) || ! { : </dev/tty; } 2>/dev/null; then
     printf '%s' "$2"
     return
   fi
@@ -113,7 +114,7 @@ login_step() {
     return
   fi
   answer="$(ask "Log in to $label now? (y/n)" y)"
-  if [[ "$answer" != y* ]]; then
+  if [[ "$answer" != [yY]* ]]; then
     MANUAL+=("Log in to $label later: ${login_cmd[*]}")
     return
   fi
@@ -464,6 +465,18 @@ restore_payload() {
 }
 
 main() {
+  case "$*" in
+    "") ;;
+    --dry-run)
+      DRY_RUN=1
+      LOG_FILE=/dev/null
+      ;;
+    *)
+      echo "Usage: bash setup-new-mac.sh [--dry-run]" >&2
+      exit 2
+      ;;
+  esac
+  load_config
   log "New Mac setup started $(date) (dry-run=$DRY_RUN)"
   preflight
   install_homebrew
@@ -484,6 +497,8 @@ main() {
   verify
   summary
   log "Log: $LOG_FILE"
+  (( ${#FAILED[@]} == 0 ))
 }
 
-main "$@"
+# Sourcing the file only defines the functions, so each one can be tested alone.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then main "$@"; fi
