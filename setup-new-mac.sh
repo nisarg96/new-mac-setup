@@ -194,8 +194,13 @@ install_mas_apps() {
     log "    mas missing; skipping"
     return
   fi
-  if (( ! DRY_RUN )) && ! mas account >/dev/null 2>&1; then
-    MANUAL+=("Sign in to the App Store, then re-run this script to install the App Store apps")
+  if (( ${#MAS_APPS[@]} == 0 )); then
+    log "    none configured; skipping"
+    return
+  fi
+  # mas can neither sign in nor tell whether you are signed in.
+  if [[ "$(ask 'Are you signed in to the App Store app? (y/n)' y)" != [yY]* ]]; then
+    MANUAL+=("Sign in to the App Store app, then re-run this script to install the App Store apps")
     return
   fi
   local pair
@@ -407,7 +412,6 @@ setup_logins() {
   login_step "Codex" codex login status -- codex login
   login_step "Azure CLI" az account show -- az login
   MANUAL+=(
-    "App Store: sign in to the App Store app first, then re-run to install mas apps"
     "Apple ID and iCloud: System Settings > Apple Account"
   )
 }
