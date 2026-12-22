@@ -68,18 +68,21 @@ check_destination() {
 
 export_home() {
   echo "== config files"
-  local path skill present=() excludes=("${EXCLUDES[@]}")
-  for path in "${CONFIG_PATHS[@]}" "${EXTRA_PATHS[@]}"; do
-    if [[ -e "$HOME/$path" ]]; then present+=("$path"); fi
-  done
-  if (( ${#present[@]} == 0 )); then stop "Nothing to copy: this Mac has none of the listed files."; fi
+  local path skill mode excludes=("${EXCLUDES[@]}")
   for skill in "${SKIP_SKILLS[@]}"; do excludes+=("--exclude=/.claude/skills/$skill"); done
   rm -rf "$EXPORT_HOME" "$EXPORT_ID_FILE"
   mkdir "$EXPORT_HOME" || stop "Could not create $EXPORT_HOME."
-  # -R keeps the path below the home folder. -L copies the file that a link points to.
-  (cd "$HOME" && rsync -aRL "${excludes[@]}" "${present[@]}" "$EXPORT_HOME/") \
-    || stop "The export is incomplete. Fix the error above and re-run."
-  printf '  ~/%s\n' "${present[@]}"
+  for path in "${CONFIG_PATHS[@]}" "${EXTRA_PATHS[@]}"; do
+    if [[ ! -e "$HOME/$path" ]]; then continue; fi
+    # R keeps the path below the home folder. Links inside a folder stay links, so they cannot
+    # pull in files from elsewhere. L is for a listed file that is itself a link, for example
+    # into a dotfiles folder.
+    mode=-aR
+    if [[ -L "$HOME/$path" ]]; then mode=-aRL; fi
+    (cd "$HOME" && rsync "$mode" "${excludes[@]}" "$path" "$EXPORT_HOME/") \
+      || stop "Could not copy all of ~/$path. The export is incomplete; fix the error above and re-run."
+    echo "  ~/$path"
+  done
 }
 
 export_iterm() {
@@ -111,7 +114,7 @@ export_brew_list() {
 # Flag likely secrets in the copies, so they can be reviewed before the folder is moved.
 scan_export() {
   echo "== secret scan"
-  local item targets=() hits status quote="[\"']"
+  local item targets=() hits status quote="[\"']" name="(api[_-]?key|secret|passw(or)?d|credential)"
   for item in home iterm2 Brewfile; do
     if [[ -e "$SCRIPT_DIR/$item" ]]; then targets+=("$item"); fi
   done
@@ -128,7 +131,9 @@ scan_export() {
     -e '[a-z][a-z0-9+.-]*://[^/[:space:]:@]+:[^/[:space:]@]+@' \
     -e "authorization$quote?[[:space:]]*[=:][[:space:]]*$quote?(basic|bearer|token)[[:space:]]+[A-Za-z0-9]" \
     -e "[A-Za-z0-9]_key$quote?[[:space:]]*[=:]" \
-    -e "(api[_-]?key|secret|token|passw(or)?d|credential)[A-Za-z0-9_-]*$quote?[[:space:]]*[=:][[:space:]]*(${quote}[^\"']|[0-9]*[^][:space:]0-9,}\"'])" \
+    -e "${name}[A-Za-z0-9_-]*$quote?[[:space:]]*[=:]" \
+    -e "token[A-Za-z0-9_-]*$quote?[[:space:]]*[=:][[:space:]]*(${quote}[^\"']|[0-9]*[^][:space:]0-9,}\"'])" \
+    -e "--[a-z0-9-]*(${name}|token)[a-z0-9-]*(${quote}[[:space:]]*,|[[:space:]]+[^-[:space:]])" \
     -e '<key>[^<]*(api[ _-]?key|secret|token|passw(or)?d|credential)[^<]*</key>' \
     "${targets[@]}")"
   status=$?
@@ -154,8 +159,9 @@ main() {
   printf '%s %s\n' "$MAC_ID" "$(date +%Y-%m-%dT%H:%M:%S)" >"$EXPORT_ID_FILE"
   scan_export
   echo
-  echo "Not copied on purpose: logins and tokens (GitHub, Claude, Codex, Copilot, Azure), SSH keys,"
-  echo "the Keychain, and shell and chat history. Sign in again on the new Mac."
+  echo "Not copied on purpose: login files (GitHub, Claude, Codex, Copilot, Azure), SSH keys, the"
+  echo "Keychain, and shell and chat history. Sign in again on the new Mac."
+  echo "MCP server settings are copied and can contain keys. The scan only knows common forms."
   echo "Exported into: $SCRIPT_DIR"
 }
 

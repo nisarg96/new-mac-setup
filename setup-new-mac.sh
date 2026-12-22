@@ -465,12 +465,18 @@ restore_export() {
   fi
   if (( DRY_RUN )); then
     log "[dry-run] copy into $HOME:"
-    log "$(rsync -rcni --exclude=.DS_Store "$export_home/" "$HOME/" | sed -n 's/^>f[^ ]* /      /p')"
+    log "$(rsync -rlcni --exclude=.DS_Store "$export_home/" "$HOME/" | sed -n 's/^>f[^ ]* /      /p')"
     return
   fi
-  run rsync -rc --exclude=.DS_Store --backup --suffix="$BACKUP_SUFFIX" "$export_home/" "$HOME/" || return
+  local copied=1
+  run rsync -rlc --exclude=.DS_Store --backup --suffix="$BACKUP_SUFFIX" "$export_home/" "$HOME/" || copied=0
   # The files are private, and a USB stick does not keep their permissions.
-  (cd "$export_home" && find . -type f ! -name .DS_Store -print0) | (cd "$HOME" && xargs -0 chmod go-rwx)
+  if ! (cd "$export_home" && find . -type f ! -name .DS_Store -print0) \
+    | (cd "$HOME" && xargs -0 chmod go-rwx) 2>>"$LOG_FILE"; then
+    fail "make the restored files private"
+    copied=0
+  fi
+  if (( ! copied )); then return; fi
   restore_iterm
   run mkdir -p "$(dirname "$RESTORED_MARK")" && run cp "$export_id" "$RESTORED_MARK"
 }
