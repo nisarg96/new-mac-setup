@@ -303,8 +303,14 @@ if os.path.exists(path):
         cfg = json.load(f)
     shutil.copy(path, f"{path}.bak.{time.strftime('%Y%m%d%H%M%S')}")
 
-perms = cfg.get("permissions", {})
-deny = set(perms.get("deny", [])) | {
+# Combine permission rules from both files so neither side's rules are dropped.
+saved_perms = cfg.get("permissions", {})
+new_perms = preferences.pop("permissions", {})
+rules = {k: sorted({*saved_perms.get(k, []), *new_perms.get(k, [])})
+         for k in ("allow", "ask", "deny") if k in saved_perms or k in new_perms}
+perms = {**saved_perms, **new_perms, **rules}
+new_plugins = preferences.pop("enabledPlugins", {})
+deny =set(perms.get("deny", [])) | {
     "Bash(git push --force:*)",
     "Bash(git push -f:*)",
     "Bash(git push * --force*)",
@@ -318,7 +324,7 @@ deny = set(perms.get("deny", [])) | {
 cfg.update({
     **preferences,
     "permissions": {**perms, "deny": sorted(deny)},
-    "enabledPlugins": {**cfg.get("enabledPlugins", {}), **{p: True for p in plugins}},
+    "enabledPlugins": {**cfg.get("enabledPlugins", {}), **{p: True for p in plugins}, **new_plugins},
 })
 
 hud = os.path.join(home, ".claude", "plugins", "claude-hud", "statusline.mjs")
