@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # Bootstrap a new Apple Silicon Mac: tools, CLIs, Claude Code plugins, configs, logins.
 # Usage: bash setup-new-mac.sh [--dry-run]
-# Re-runnable: each step checks state before changing it. Existing dotfiles are
-# backed up (.bak.<timestamp>) before they are replaced. No secrets are copied;
-# logins are interactive and run on this Mac.
+# Re-runnable: installed tools are skipped, and an export is restored only once. A file is
+# backed up (.bak.<timestamp>) before it is replaced. Logins are interactive.
 # Note: no `set -u`, because macOS ships bash 3.2 where empty arrays trip it.
 set -o pipefail
 
@@ -432,9 +431,6 @@ setup_tool_config() {
   if command -v gh >/dev/null 2>&1; then
     run gh config set git_protocol https
   fi
-  if command -v uv >/dev/null 2>&1; then
-    log "    uv: no extra config"
-  fi
 }
 
 # Each login is skipped when already signed in. Output is not logged so prompts show.
@@ -463,7 +459,7 @@ check_cmd() {
 verify() {
   step "Verify"
   local c
-  for c in brew git gh node npm uv bun ruby java claude codex az code mas; do check_cmd "$c"; done
+  for c in brew git gh node npm uv bun ruby claude codex az code mas; do check_cmd "$c"; done
   run claude plugin list
 }
 
