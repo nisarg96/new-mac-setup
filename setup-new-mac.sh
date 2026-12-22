@@ -11,7 +11,8 @@ DRY_RUN=0
 LOG_FILE="$HOME/setup-new-mac.log"
 BREW_PREFIX="/opt/homebrew"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PAYLOAD="$SCRIPT_DIR"
+RESTORED_MARK="$HOME/.config/new-mac-setup/restored-export"
+BACKUP_SUFFIX=".bak.$(date +%Y%m%d%H%M%S)"
 FAILED=()
 MANUAL=()
 
@@ -83,25 +84,17 @@ ask() {
   printf '%s' "${answer:-$2}"
 }
 
-# Read a file's new content from stdin; back up and replace only when it differs.
-write_config() {
-  local dest="$1" tmp
-  tmp="$(mktemp)"
-  cat >"$tmp"
-  if [[ -f "$dest" ]] && cmp -s "$tmp" "$dest"; then
-    rm -f "$tmp"
-    log "    unchanged $dest"
-    return
+# write_if_missing <file>: create it from stdin, unless it is already there.
+write_if_missing() {
+  if [[ -e "$1" ]]; then
+    log "    kept $1"
+  elif (( DRY_RUN )); then
+    log "[dry-run] write $1"
+  elif cat >"$1"; then
+    log "    wrote $1"
+  else
+    fail "write $1"
   fi
-  if (( DRY_RUN )); then
-    rm -f "$tmp"
-    log "[dry-run] write $dest"
-    return
-  fi
-  [[ -f "$dest" ]] && cp "$dest" "$dest.bak.$(date +%Y%m%d%H%M%S)"
-  mkdir -p "$(dirname "$dest")"
-  mv "$tmp" "$dest"
-  log "    wrote $dest"
 }
 
 # brew_pkg <formula|cask> <name>: skip when installed, else install.
@@ -225,12 +218,8 @@ install_claude_code() {
 
 setup_shell() {
   step "Oh My Zsh and shell config"
-  if [[ -d "$HOME/.oh-my-zsh" ]]; then
-    log "    Oh My Zsh present"
-  else
-    run_installer https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh RUNZSH=no CHSH=no KEEP_ZSHRC=yes
-  fi
-  write_config "$HOME/.zshrc" <<'EOF'
+  # Before Oh My Zsh, because its installer adds its own .zshrc when there is none.
+  write_if_missing "$HOME/.zshrc" <<'EOF'
 export ZSH="$HOME/.oh-my-zsh"
 ZSH_THEME="robbyrussell"
 plugins=(git)
@@ -243,35 +232,36 @@ if [[ -f /opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh ]]; the
   source /opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh
 fi
 EOF
-  write_config "$HOME/.zprofile" <<'EOF'
+  write_if_missing "$HOME/.zprofile" <<'EOF'
 eval "$(/opt/homebrew/bin/brew shellenv)"
 export PATH="$HOME/.local/bin:$PATH"
 EOF
+  if [[ -d "$HOME/.oh-my-zsh" ]]; then
+    log "    Oh My Zsh present"
+  else
+    run_installer https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh RUNZSH=no CHSH=no KEEP_ZSHRC=yes
+  fi
+}
+
+# ask_git_value <key> <default>: ask for a global git value, unless it is already set.
+ask_git_value() {
+  local value
+  if git config --global "$1" >/dev/null 2>&1; then return; fi
+  value="$(ask "Git $1" "$2")"
+  if [[ -n "$value" ]]; then
+    run git config --global "$1" "$value"
+  else
+    MANUAL+=("Git: set $1 with: git config --global $1 <value>")
+  fi
 }
 
 setup_git() {
   step "Git"
-  local name email
-  name="$(ask 'Git user.name' "$(id -F 2>/dev/null)")"
-  email="$(ask 'Git user.email' '')"
-  write_config "$HOME/.gitconfig" <<EOF
-[user]
-    name = $name
-    email = $email
-[filter "lfs"]
-    required = true
-    clean = git-lfs clean -- %f
-    smudge = git-lfs smudge -- %f
-    process = git-lfs filter-process
-[core]
-    excludesfile = $HOME/.gitignore_global
-[credential "https://github.com"]
-    helper =
-    helper = !$BREW_PREFIX/bin/gh auth git-credential
-[credential "https://gist.github.com"]
-    helper =
-    helper = !$BREW_PREFIX/bin/gh auth git-credential
-EOF
+  ask_git_value user.name "$(id -F 2>/dev/null)"
+  ask_git_value user.email ""
+  if [[ -f "$HOME/.gitignore_global" ]]; then
+    run git config --global core.excludesfile "$HOME/.gitignore_global"
+  fi
   run git lfs install
 }
 
@@ -450,50 +440,39 @@ summary() {
   for item in "${MANUAL[@]}"; do log "  - $item"; done
 }
 
-# restore_file <source in payload> <destination>: back up then replace when different.
-restore_file() {
-  if [[ ! -f "$1" ]]; then return; fi
-  if (( DRY_RUN )); then
-    log "[dry-run] restore $2 from payload"
-    return
+restore_iterm() {
+  local domain="com.googlecode.iterm2"
+  local plist="$SCRIPT_DIR/iterm2/$domain.plist"
+  if [[ ! -f "$plist" ]]; then return; fi
+  if defaults read "$domain" >/dev/null 2>&1; then
+    run defaults export "$domain" "$HOME/$domain.plist$BACKUP_SUFFIX" || return
   fi
-  write_config "$2" <"$1"
+  run defaults import "$domain" "$plist"
 }
 
-# restore_dir <source in payload> <destination>: back up the existing folder, then copy in.
-restore_dir() {
-  if [[ ! -d "$1" ]]; then return; fi
+# Copy the files exported from the old Mac (export-from-this-mac.sh) into this home folder.
+# Each export is restored once, so a later run does not undo changes made on this Mac.
+restore_export() {
+  step "Restore exported config"
+  local export_home="$SCRIPT_DIR/home" export_id="$SCRIPT_DIR/.export-id"
+  if [[ ! -f "$export_id" ]]; then
+    log "    no export next to this script; skipping"
+    return
+  fi
+  if cmp -s "$export_id" "$RESTORED_MARK"; then
+    log "    already restored; to repeat it, delete $RESTORED_MARK"
+    return
+  fi
   if (( DRY_RUN )); then
-    log "[dry-run] restore $2/ from payload"
+    log "[dry-run] copy into $HOME:"
+    log "$(rsync -rcni --exclude=.DS_Store "$export_home/" "$HOME/" | sed -n 's/^>f[^ ]* /      /p')"
     return
   fi
-  [[ -e "$2" ]] && cp -R "$2" "$2.bak.$(date +%Y%m%d%H%M%S)"
-  mkdir -p "$2"
-  cp -R "$1/." "$2/"
-  log "    restored $2/"
-}
-
-# Copy the files exported from the old Mac (export-from-this-mac.sh). Runs after the
-# generated config steps, so the exported files win.
-restore_payload() {
-  step "Restore exported config from payload"
-  if [[ ! -f "$PAYLOAD/.zshrc" && ! -d "$PAYLOAD/claude" ]]; then
-    log "    no exported files next to this script; skipping"
-    return
-  fi
-  local vscode_user="$HOME/Library/Application Support/Code/User"
-  restore_file "$PAYLOAD/.zshrc" "$HOME/.zshrc"
-  restore_file "$PAYLOAD/.zprofile" "$HOME/.zprofile"
-  restore_file "$PAYLOAD/.gitignore_global" "$HOME/.gitignore_global"
-  restore_file "$PAYLOAD/claude/CLAUDE.md" "$HOME/.claude/CLAUDE.md"
-  restore_dir "$PAYLOAD/claude/rules" "$HOME/.claude/rules"
-  restore_dir "$PAYLOAD/claude/agents" "$HOME/.claude/agents"
-  restore_file "$PAYLOAD/vscode/settings.json" "$vscode_user/settings.json"
-  restore_file "$PAYLOAD/vscode/keybindings.json" "$vscode_user/keybindings.json"
-  restore_dir "$PAYLOAD/vscode/snippets" "$vscode_user/snippets"
-  if [[ -f "$PAYLOAD/iterm2/com.googlecode.iterm2.plist" ]]; then
-    run defaults import com.googlecode.iterm2 "$PAYLOAD/iterm2/com.googlecode.iterm2.plist"
-  fi
+  run rsync -rc --exclude=.DS_Store --backup --suffix="$BACKUP_SUFFIX" "$export_home/" "$HOME/" || return
+  # The files are private, and a USB stick does not keep their permissions.
+  (cd "$export_home" && find . -type f ! -name .DS_Store -print0) | (cd "$HOME" && xargs -0 chmod go-rwx)
+  restore_iterm
+  run mkdir -p "$(dirname "$RESTORED_MARK")" && run cp "$export_id" "$RESTORED_MARK"
 }
 
 main() {
@@ -516,10 +495,11 @@ main() {
   install_mas_apps
   install_languages
   install_claude_code
+  # First of the config steps: the ones after it only fill in what the export does not have.
+  restore_export
   setup_shell
   setup_git
   setup_vscode
-  restore_payload
   setup_android_sdk
   setup_xcode
   setup_macos_defaults
