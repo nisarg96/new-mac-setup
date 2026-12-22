@@ -287,18 +287,16 @@ setup_vscode() {
 
 setup_android_sdk() {
   step "Android SDK packages"
-  local sdkmanager="$HOME/Library/Android/sdk/cmdline-tools/latest/bin/sdkmanager"
   if (( ${#ANDROID_PACKAGES[@]} == 0 )); then
     log "    none configured; skipping"
     return
   fi
-  if [[ ! -x "$sdkmanager" ]]; then
-    MANUAL+=("Android: open Android Studio once and finish setup, then re-run this script")
-    log "    sdkmanager not found; skipping"
-    return
-  fi
-  run bash -c "yes | '$sdkmanager' --licenses"
-  run "$sdkmanager" "${ANDROID_PACKAGES[@]}"
+  # Android Studio does not install sdkmanager. This cask does, and it needs Java.
+  if ! brew_pkg cask android-commandlinetools || ! brew_pkg formula openjdk@17; then return; fi
+  local sdk_root="$HOME/Library/Android/sdk"
+  export JAVA_HOME="$BREW_PREFIX/opt/openjdk@17"
+  run bash -c 'yes | sdkmanager --sdk_root="$1" --licenses' _ "$sdk_root"
+  run sdkmanager --sdk_root="$sdk_root" "${ANDROID_PACKAGES[@]}"
 }
 
 setup_xcode() {
