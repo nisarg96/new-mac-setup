@@ -182,7 +182,7 @@ install_brew_packages() {
 
 install_mas_apps() {
   step "App Store apps (mas)"
-  if ! command -v mas >/dev/null 2>&1; then
+  if (( ! DRY_RUN )) && ! command -v mas >/dev/null 2>&1; then
     log "    mas missing; skipping"
     return
   fi
@@ -295,7 +295,7 @@ setup_android_sdk() {
 
 setup_xcode() {
   step "Xcode"
-  if [[ ! -d /Applications/Xcode.app ]]; then
+  if (( ! DRY_RUN )) && [[ ! -d /Applications/Xcode.app ]]; then
     MANUAL+=("Xcode not installed: install it from the App Store, then re-run this script")
     return
   fi
@@ -433,7 +433,7 @@ setup_claude() {
 # Per-tool config that depends on a tool being present (run after installs).
 setup_tool_config() {
   step "Tool config"
-  if command -v gh >/dev/null 2>&1; then
+  if (( DRY_RUN )) || command -v gh >/dev/null 2>&1; then
     run gh config set git_protocol https
   fi
 }
