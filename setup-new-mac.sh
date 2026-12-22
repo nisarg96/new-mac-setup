@@ -32,17 +32,44 @@ load_config() {
 log() { printf '%s\n' "$*" | tee -a "$LOG_FILE"; }
 step() { log ""; log "==> $*"; }
 
-# Run a command, or print it in dry-run. A failure is recorded, not fatal.
+fail() {
+  log "    FAILED: $*"
+  FAILED+=("$*")
+}
+
+# Run a command with its output in the log, or print it in dry-run. A failure is recorded,
+# not fatal. It gets no stdin, so a hidden question cannot block the run; sudo still asks
+# for the password on the terminal.
 run() {
   if (( DRY_RUN )); then
     log "[dry-run] $*"
     return 0
   fi
-  if ! "$@" >>"$LOG_FILE" 2>&1; then
-    log "    FAILED: $*"
-    FAILED+=("$*")
+  log "    $*"
+  if ! "$@" >>"$LOG_FILE" 2>&1 </dev/null; then
+    fail "$*"
     return 1
   fi
+}
+
+# run_installer <url> [NAME=value ...]: download an install script, then run it with its
+# output and questions on the terminal. A failed download is never run as an empty script.
+run_installer() {
+  local url="$1" script status=0
+  shift
+  if (( DRY_RUN )); then
+    log "[dry-run] download and run $url"
+    return 0
+  fi
+  script="$(mktemp)"
+  if ! run curl -fsSL -o "$script" "$url"; then
+    status=1
+  elif ! env "$@" /bin/bash "$script"; then
+    fail "installer $url"
+    status=1
+  fi
+  rm -f "$script"
+  return "$status"
 }
 
 # Ask a question on the terminal; uses the default when empty or in dry-run.
@@ -119,36 +146,32 @@ login_step() {
     return
   fi
   if ! "${login_cmd[@]}" </dev/tty; then
-    log "    login failed: $label"
-    FAILED+=("login $label")
+    fail "login $label"
   fi
 }
 
 preflight() {
   step "Preflight"
   if [[ "$(uname -m)" != "arm64" ]]; then
-    log "    WARNING: not Apple Silicon; paths assume $BREW_PREFIX"
-  fi
-  if xcode-select -p >/dev/null 2>&1; then
-    log "    Command Line Tools present"
-    return
-  fi
-  run xcode-select --install
-  MANUAL+=("Finish the Command Line Tools install, then re-run this script")
-  if (( ! DRY_RUN )); then
-    read -r -p "Press Enter after the Command Line Tools install finishes..." </dev/tty
+    log "    This script supports Apple Silicon only; this shell reports $(uname -m)."
+    exit 1
   fi
 }
 
 install_homebrew() {
   step "Homebrew"
-  if [[ -x "$BREW_PREFIX/bin/brew" ]]; then
+  local brew="$BREW_PREFIX/bin/brew"
+  if [[ -x "$brew" ]]; then
     log "    present"
   else
-    run /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+    # It also installs the Command Line Tools, which bring git and python3.
+    run_installer https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh
   fi
-  if [[ -x "$BREW_PREFIX/bin/brew" ]]; then
-    eval "$("$BREW_PREFIX/bin/brew" shellenv)"
+  if [[ -x "$brew" ]]; then
+    eval "$("$brew" shellenv)"
+  elif (( ! DRY_RUN )); then
+    log "    Homebrew is missing and the later steps need it. Fix the error above, then re-run."
+    exit 1
   fi
 }
 
@@ -186,7 +209,7 @@ install_claude_code() {
     log "    present"
     return
   fi
-  run bash -c "curl -fsSL https://claude.ai/install.sh | bash"
+  run_installer https://claude.ai/install.sh
   export PATH="$HOME/.local/bin:$PATH"
 }
 
@@ -195,7 +218,7 @@ setup_shell() {
   if [[ -d "$HOME/.oh-my-zsh" ]]; then
     log "    Oh My Zsh present"
   else
-    run bash -c 'RUNZSH=no CHSH=no KEEP_ZSHRC=yes sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)"'
+    run_installer https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh RUNZSH=no CHSH=no KEEP_ZSHRC=yes
   fi
   write_config "$HOME/.zshrc" <<'EOF'
 export ZSH="$HOME/.oh-my-zsh"
