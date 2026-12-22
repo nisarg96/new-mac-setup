@@ -314,8 +314,8 @@ setup_macos_defaults() {
 }
 
 # Merge CLAUDE_SETTINGS and the plugin list into ~/.claude/settings.json and keep the rest.
-# Settings from another Mac can name scripts that are not here yet. Those hooks would show an
-# error on every event, so they are left out, and the reminder is printed for the summary.
+# Prints a reminder when hooks or the status line start a script that is not on this Mac yet.
+# They stay in the file: a hook can be a safety check, and it works once its script is there.
 merge_claude_settings() {
   python3 - "$HOME" "$BREW_PREFIX" "$BACKUP_SUFFIX" "$CLAUDE_SETTINGS" "$@" <<'PY'
 import json, os, re, shlex, shutil, sys
@@ -333,36 +333,26 @@ cellar = re.escape(brew_prefix) + r"/Cellar/[^/\"]+/[^/\"]+/bin/"
 cfg = json.loads(re.sub(cellar, brew_prefix + "/bin/", json.dumps(saved)))
 
 RUNNERS = {"bash", "sh", "zsh", "node", "bun", "python3", "ruby"}
-missing = []
 
 
-def runs_here(entry):
-    """False when the program or script that a hook or status line starts is not on this Mac."""
+def missing_script(entry):
+    """The program or script that a hook or status line starts, if it is not on this Mac."""
     lexer = shlex.shlex(entry.get("command", ""), posix=True, punctuation_chars=True)
     lexer.whitespace_split = True
     lexer.commenters = ""
     try:
         words = list(lexer)
-    except ValueError:  # an unfinished quote: leave the command alone
-        return True
+    except ValueError:  # an unfinished quote, so there is no telling
+        return None
     for before, word in zip([""] + words, words):
         started = before in ("", "&&", "||", "|", ";") or os.path.basename(before) in RUNNERS
         if started and word.startswith(("/", "~/")) and not os.path.exists(os.path.expanduser(word)):
-            missing.append(word)
-            return False
-    return True
+            return word
+    return None
 
 
-hooks = {}
-for event, groups in cfg.pop("hooks", {}).items():
-    kept = [{**group, "hooks": [h for h in group["hooks"] if runs_here(h)]} for group in groups]
-    kept = [group for group in kept if group["hooks"]]
-    if kept:
-        hooks[event] = kept
-if hooks:
-    cfg["hooks"] = hooks
-if not runs_here(cfg.get("statusLine", {})):
-    del cfg["statusLine"]
+hooks = [hook for groups in cfg.get("hooks", {}).values() for group in groups for hook in group["hooks"]]
+missing = sorted({missing_script(entry) for entry in [*hooks, cfg.get("statusLine", {})]} - {None})
 
 # Combine permission rules from both files so neither side's rules are dropped.
 saved_perms = cfg.get("permissions", {})
@@ -400,8 +390,8 @@ if cfg != saved:
         shutil.copymode(path, tmp)
     os.replace(tmp, path)
 if missing:
-    print("Claude Code: left out hooks or a status line whose script is not on this Mac ("
-          + ", ".join(missing) + "). Set up the tool they belong to again.")
+    print("Claude Code: hooks or the status line show errors until these scripts exist, so set up "
+          "the tools they belong to: " + ", ".join(missing))
 PY
 }
 
