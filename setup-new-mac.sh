@@ -497,17 +497,31 @@ restore_iterm() {
   run defaults import "$domain" "$plist"
 }
 
+# Folders of the export that are links on this Mac. rsync would replace such a link with a real
+# folder, and everything else behind the link would drop out of sight.
+linked_folders() {
+  local folder
+  (cd "$SCRIPT_DIR/home" && find . -mindepth 1 -type d) | while IFS= read -r folder; do
+    if [[ -L "$HOME/$folder" ]]; then printf '  ~/%s' "${folder#./}"; fi
+  done
+}
+
 # Copy the files exported from the old Mac (export-from-this-mac.sh) into this home folder.
 # Each export is restored once, so a later run does not undo changes made on this Mac.
 restore_export() {
   step "Restore exported config"
-  local export_home="$SCRIPT_DIR/home" export_id="$SCRIPT_DIR/.export-id"
+  local export_home="$SCRIPT_DIR/home" export_id="$SCRIPT_DIR/.export-id" linked
   if [[ ! -f "$export_id" ]]; then
     log "    no export next to this script; skipping"
     return
   fi
   if cmp -s "$export_id" "$RESTORED_MARK"; then
     log "    already restored; to repeat it, delete $RESTORED_MARK"
+    return
+  fi
+  linked="$(linked_folders)"
+  if [[ -n "$linked" ]]; then
+    fail "restore home/: these folders are links on this Mac, so move them away first:$linked"
     return
   fi
   if (( DRY_RUN )); then
