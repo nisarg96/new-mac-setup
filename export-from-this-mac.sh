@@ -36,10 +36,10 @@ CONFIG_PATHS=(
   .agents/{skills,.skill-lock.json}
 )
 
-# Left out of those folders: what the tools bring back themselves, git history and junk.
+# Left out of those folders: what the tools bring back themselves, secrets, git history and junk.
 EXCLUDES=(
   --exclude=/.claude/skills/synced --exclude=/.claude/skills/.trash
-  --exclude=/.codex/skills/.system
+  --exclude=/.codex/skills/.system --exclude=.env
   --exclude=.git --exclude=node_modules --exclude=.DS_Store --exclude='*.swp'
 )
 
