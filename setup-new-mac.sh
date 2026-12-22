@@ -235,7 +235,7 @@ EOF
 eval "$(/opt/homebrew/bin/brew shellenv)"
 export PATH="$HOME/.local/bin:$PATH"
 EOF
-  if [[ -d "$HOME/.oh-my-zsh" ]]; then
+  if [[ -f "$HOME/.oh-my-zsh/oh-my-zsh.sh" ]]; then
     log "    Oh My Zsh present"
   else
     run_installer https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh RUNZSH=no CHSH=no KEEP_ZSHRC=yes
