@@ -305,6 +305,8 @@ setup_xcode() {
     MANUAL+=("Xcode not installed: install it from the App Store, then re-run this script")
     return
   fi
+  # xcodebuild fails while the Command Line Tools are the selected developer folder.
+  run sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
   run sudo xcodebuild -license accept
   run sudo xcodebuild -runFirstLaunch
   MANUAL+=("Xcode: sign in with the Apple ID in Settings > Accounts, then add simulator runtimes in Settings > Platforms")
