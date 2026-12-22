@@ -245,6 +245,11 @@ EOF
 # ask_git_value <key> <default>: ask for a global git value, unless it is already set.
 ask_git_value() {
   local value
+  # On a fresh Mac any git command opens a dialog to install the Command Line Tools.
+  if (( DRY_RUN )); then
+    log "[dry-run] ask for git $1, unless it is set"
+    return
+  fi
   if git config --global "$1" >/dev/null 2>&1; then return; fi
   value="$(ask "Git $1" "$2")"
   if [[ -n "$value" ]]; then
