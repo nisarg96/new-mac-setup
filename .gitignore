@@ -1,24 +1,9 @@
-# Personal config exported from one Mac by export-from-this-mac.sh.
-# These stay local: copy the folder itself to the new Mac, never push them.
-config.sh
-.zshrc
-.zprofile
-.gitignore_global
-Brewfile
-claude/
-vscode/
-iterm2/
-payload/
-
-# Backups, logs and editor or OS junk
-*.bak.*
-*.log
-*.swp
-.DS_Store
-
-# Secrets and local environment
-.env
-.env.*
-*.pem
-*.key
-*.p12
+# Everything is ignored unless it is listed here, so a new export or private file
+# can never be pushed by accident. Copy the folder itself to the new Mac.
+/*
+!/.gitignore
+!/LICENSE
+!/README.md
+!/config.example.sh
+!/export-from-this-mac.sh
+!/setup-new-mac.sh
