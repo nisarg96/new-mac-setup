@@ -72,6 +72,9 @@ export_home() {
   for skill in "${SKIP_SKILLS[@]}"; do excludes+=("--exclude=/.claude/skills/$skill"); done
   rm -rf "$EXPORT_HOME" "$EXPORT_ID_FILE"
   mkdir "$EXPORT_HOME" || stop "Could not create $EXPORT_HOME."
+  for path in "${EXTRA_PATHS[@]}"; do
+    if [[ ! -e "$HOME/$path" ]]; then echo "  WARNING: ~/$path from EXTRA_PATHS does not exist"; fi
+  done
   for path in "${CONFIG_PATHS[@]}" "${EXTRA_PATHS[@]}"; do
     if [[ ! -e "$HOME/$path" ]]; then continue; fi
     # R keeps the path below the home folder. L copies the file behind a link, for example into
