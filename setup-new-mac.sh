@@ -177,8 +177,13 @@ install_homebrew() {
 
 install_brew_packages() {
   step "Brew taps, formulae, casks"
-  local tap formula cask
-  for tap in "${BREW_TAPS[@]}"; do run brew tap "$tap"; done
+  local tap formula cask args
+  for tap in "${BREW_TAPS[@]}"; do
+    # "<user>/<repo>", plus the git URL when the repository is not named homebrew-<repo>.
+    read -r -a args <<<"$tap"
+    # Homebrew refuses to load packages from a third-party tap until it is trusted.
+    run brew tap "${args[@]}" && run brew trust --tap "${args[0]}"
+  done
   for formula in "${BREW_FORMULAE[@]}"; do brew_pkg formula "$formula"; done
   for cask in "${BREW_CASKS[@]}"; do brew_pkg cask "$cask"; done
 }
