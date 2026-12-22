@@ -74,11 +74,15 @@ export_home() {
   mkdir "$EXPORT_HOME" || stop "Could not create $EXPORT_HOME."
   for path in "${CONFIG_PATHS[@]}" "${EXTRA_PATHS[@]}"; do
     if [[ ! -e "$HOME/$path" ]]; then continue; fi
-    # R keeps the path below the home folder. Links inside a folder stay links, so they cannot
-    # pull in files from elsewhere. L is for a listed file that is itself a link, for example
-    # into a dotfiles folder.
+    # R keeps the path below the home folder. L copies the file behind a link, for example into
+    # a dotfiles folder. It is only used for a listed file, because links inside a folder could
+    # pull in files from anywhere.
     mode=-aR
-    if [[ -L "$HOME/$path" ]]; then mode=-aRL; fi
+    if [[ -L "$HOME/$path" && -f "$HOME/$path" ]]; then
+      mode=-aRL
+    elif [[ -L "$HOME/$path" ]]; then
+      echo "  WARNING: ~/$path is a link, so only the link is copied. List its folder in EXTRA_PATHS."
+    fi
     (cd "$HOME" && rsync "$mode" "${excludes[@]}" "$path" "$EXPORT_HOME/") \
       || stop "Could not copy all of ~/$path. The export is incomplete; fix the error above and re-run."
     echo "  ~/$path"
