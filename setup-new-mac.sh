@@ -512,7 +512,11 @@ restore_export() {
   step "Restore exported config"
   local export_home="$SCRIPT_DIR/home" export_id="$SCRIPT_DIR/.export-id" linked
   if [[ ! -f "$export_id" ]]; then
-    log "    no export next to this script; skipping"
+    if [[ -d "$export_home" ]]; then
+      fail "restore home/: .export-id is missing. Export again, or copy the whole folder with its hidden files"
+    else
+      log "    no export next to this script; skipping"
+    fi
     return
   fi
   if cmp -s "$export_id" "$RESTORED_MARK"; then
@@ -538,7 +542,7 @@ restore_export() {
     copied=0
   fi
   if (( ! copied )); then return; fi
-  restore_iterm
+  restore_iterm || return
   run mkdir -p "$(dirname "$RESTORED_MARK")" && run cp "$export_id" "$RESTORED_MARK"
 }
 
