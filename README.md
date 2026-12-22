@@ -20,7 +20,7 @@ Use it to:
 ## Features
 
 - **Homebrew bootstrap:** installs Homebrew, taps, formulae, casks and Mac App Store apps.
-- **Developer tools:** Node, Python via uv, Bun, Java, Ruby, Android SDK, Xcode setup.
+- **Developer tools:** the ones you list, such as Node, Python via uv, Bun, Java, Ruby and the Android SDK, plus Xcode setup.
 - **AI coding tools:** settings, MCP servers, instructions, rules, agents and skills. See [AI tools](#ai-tools).
 - **Claude Code:** installs the CLI, marketplaces and plugins, and merges your settings.
 - **Shell and git:** Oh My Zsh, `.zshrc`, `.zprofile`, `.gitconfig`, global gitignore, Git LFS.
@@ -28,9 +28,9 @@ Use it to:
 - **macOS defaults:** any `defaults write` settings you list, such as Dock and Finder.
 - **Logins:** interactive GitHub CLI, Claude Code, Codex and Azure sign-in, each skipped if already done.
 - **Private by default:** git ignores everything except the scripts, the template and the docs.
-- **Safe to re-run:** installed tools are skipped, and each export is restored only once, so your later edits stay.
-- **Backups:** a file that would change is first saved as `<name>.bak.<timestamp>`.
-- **Dry run:** `--dry-run` prints every step and changes nothing.
+- **Safe to re-run:** installed tools are skipped, and each export is restored only once, so later edits to those files stay. The lists in `config.sh` are applied on every run.
+- **Backups:** a file that the export replaces is first saved as `<name>.bak.<timestamp>`.
+- **Dry run:** `--dry-run` prints the steps and changes nothing.
 
 ## Requirements
 
@@ -55,7 +55,7 @@ It lists what it copied and prints a secret scan. Review anything it flags.
 **3. On the new Mac**, sign in to the App Store app, preview, then run:
 
 ```bash
-bash setup-new-mac.sh --dry-run   # shows every step, changes nothing
+bash setup-new-mac.sh --dry-run   # shows the steps, changes nothing
 bash setup-new-mac.sh             # runs the setup
 ```
 
@@ -81,6 +81,7 @@ The export copies these files when they exist. Tools you do not have are skipped
 - **Apps are separate:** the export copies settings, not apps. List the app itself in `BREW_CASKS` or `NPM_GLOBALS`.
 - **Plugins:** Claude Code plugins are installed from the lists in `config.sh`. Plugins of other tools are not.
 - **Hooks:** if a Claude Code hook starts a script that is not on the new Mac yet, the run ends with a reminder that names it.
+- **Force pushes:** the setup adds rules to the Claude Code settings that block `git push --force`.
 - **MCP servers can contain keys.** Those files are copied as they are. Check them before you move the folder.
 
 ## Files
@@ -106,6 +107,7 @@ These stay on the old Mac. You sign in again on the new one:
 - Claude account state (`~/.claude.json`), including MCP servers added with `claude mcp add`
 - Codex, Copilot and Azure logins
 - SSH private keys and the macOS Keychain
+- `.env` files inside the copied folders
 - Shell history, AI chat history and memories
 
 ## Manual steps
@@ -114,14 +116,13 @@ The script cannot automate these, so it lists them at the end of the run:
 
 - Sign in to your Apple ID and iCloud
 - Xcode: sign in with your Apple ID and add simulator runtimes
-- Sign in to your other apps on first launch
 - Grant Accessibility, Screen Recording and Full Disk Access when macOS asks
 - Anything you add to `MANUAL_STEPS` in `config.sh`
 
 ## FAQ
 
 **Will it overwrite my existing config?**
-A file from the export replaces the one on the new Mac, and the old one is saved next to it as `<name>.bak.<timestamp>`. Files that are not in the export are not touched.
+A file from the export replaces the one on the new Mac, and the old one is saved next to it as `<name>.bak.<timestamp>`. Other files stay as they are, except that the setup adds its own entries to `~/.gitconfig` and `~/.claude/settings.json`.
 
 **Can I run it more than once?**
 Yes. Installed tools are skipped and an export is not restored a second time. To restore it again, delete `~/.config/new-mac-setup/restored-export`, or make a new export.
