@@ -507,7 +507,7 @@ restore_export() {
   fi
   if (( DRY_RUN )); then
     log "[dry-run] copy into $HOME:"
-    log "$(rsync -rlcni --exclude=.DS_Store "$export_home/" "$HOME/" | sed -n 's/^>f[^ ]* /      /p')"
+    log "$(rsync -rlcni --exclude=.DS_Store "$export_home/" "$HOME/" | sed -n 's/^[>c][fL][^ ]* /      /p')"
     return
   fi
   local copied=1
